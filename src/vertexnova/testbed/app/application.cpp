@@ -194,6 +194,7 @@ void Application::registerAsListener() {
     mgr.registerListener(ET::eTextInput, application_event_listener_);
     mgr.registerListener(ET::eMouseButtonPressed, application_event_listener_);
     mgr.registerListener(ET::eMouseButtonReleased, application_event_listener_);
+    mgr.registerListener(ET::eMouseButtonDoubleClicked, application_event_listener_);
     mgr.registerListener(ET::eMouseMoved, application_event_listener_);
     mgr.registerListener(ET::eMouseScrolled, application_event_listener_);
     mgr.registerListener(ET::eTouchPress, application_event_listener_);

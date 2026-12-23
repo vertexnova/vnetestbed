@@ -32,6 +32,8 @@ static constexpr int kMaxViewports = 4;
 constexpr int kGridLines = 20;
 constexpr float kGridSpacing = 1.0f;
 constexpr float kGridHalf = kGridLines * kGridSpacing * 0.5f;
+/// Ortho half heights closer than this are the same zoom level.
+constexpr float kOrthoHalfTolerance = 1.0e-4f;
 
 #ifdef VNE_TESTBED_INTERACTION
 constexpr double kFixedDt = 0.016;
@@ -106,42 +108,54 @@ void BaseSceneLayer::onRender(const vne::testbed::RenderContext& render_context)
             if (auto* o = dynamic_cast<vne::scene::OrthographicCamera*>(camera)) {
                 const int vp_w = render_context.frame_info.width;
                 const int vp_h = render_context.frame_info.height;
-                float half_y = ui_settings_.ortho_half;
-                float half_x = ui_settings_.ortho_half * aspect;
-                if (ui_settings_.show_grid) {
-                    // Expand orthographic extents so the full ground grid (XZ at y=0) stays inside the
-                    // frustum for any eye orientation — avoids clipping corners when ortho_half is small.
-                    const vne::math::Mat4f vm = o->getViewMatrix();
-                    float max_abs_x = 0.f;
-                    float max_abs_y = 0.f;
-                    const float g = kGridHalf;
-                    const std::array<vne::math::Vec3f, 4> corners = {
-                        vne::math::Vec3f{-g, 0.f, -g},
-                        vne::math::Vec3f{-g, 0.f, g},
-                        vne::math::Vec3f{g, 0.f, -g},
-                        vne::math::Vec3f{g, 0.f, g},
-                    };
-                    for (const auto& c : corners) {
-                        const vne::math::Vec4f p = vm * vne::math::Vec4f(c.x(), c.y(), c.z(), 1.f);
-                        max_abs_x = std::max(max_abs_x, std::fabs(p.x()));
-                        max_abs_y = std::max(max_abs_y, std::fabs(p.y()));
+                auto& sync = ortho_proj_sync_[static_cast<size_t>(idx)];
+
+                const bool first = sync.vp_w < 0;
+                const float live_half_y = o->getHeight() * 0.5f;
+                const bool zoomed = !first && std::fabs(live_half_y - sync.applied_half_y) > kOrthoHalfTolerance;
+                const bool settings_changed =
+                    first || ui_settings_.ortho_half != sync.half || ui_settings_.show_grid != sync.show_grid;
+                const bool reshaped = vp_w != sync.vp_w || vp_h != sync.vp_h
+                                      || ui_settings_.ortho_near != sync.near_plane
+                                      || ui_settings_.ortho_far != sync.far_plane;
+                if (settings_changed || reshaped) {
+                    // A resize or near/far change keeps the user's zoom; anything else fits from the settings.
+                    const bool keep_zoom = !settings_changed && zoomed;
+                    float half_y = keep_zoom ? live_half_y : ui_settings_.ortho_half;
+                    float half_x = half_y * aspect;
+                    if (!keep_zoom && ui_settings_.show_grid) {
+                        // Expand the extents so the full ground grid (XZ at y=0) stays inside the frustum for the
+                        // current eye orientation; avoids clipping corners when ortho_half is small.
+                        const vne::math::Mat4f vm = o->getViewMatrix();
+                        float max_abs_x = 0.f;
+                        float max_abs_y = 0.f;
+                        const float g = kGridHalf;
+                        const std::array<vne::math::Vec3f, 4> corners = {
+                            vne::math::Vec3f{-g, 0.f, -g},
+                            vne::math::Vec3f{-g, 0.f, g},
+                            vne::math::Vec3f{g, 0.f, -g},
+                            vne::math::Vec3f{g, 0.f, g},
+                        };
+                        for (const auto& c : corners) {
+                            const vne::math::Vec4f p = vm * vne::math::Vec4f(c.x(), c.y(), c.z(), 1.f);
+                            max_abs_x = std::max(max_abs_x, std::fabs(p.x()));
+                            max_abs_y = std::max(max_abs_y, std::fabs(p.y()));
+                        }
+                        half_x = std::max(half_x, max_abs_x);
+                        half_y = std::max(half_y, max_abs_y);
                     }
-                    half_x = std::max(half_x, max_abs_x);
-                    half_y = std::max(half_y, max_abs_y);
-                }
-                const bool need_ortho_proj_sync = ui_settings_.show_grid
-                                                  || (vp_w != ortho_proj_sync_vp_w_ || vp_h != ortho_proj_sync_vp_h_
-                                                      || ui_settings_.ortho_half != ortho_proj_sync_half_
-                                                      || ui_settings_.ortho_near != ortho_proj_sync_near_
-                                                      || ui_settings_.ortho_far != ortho_proj_sync_far_);
-                if (need_ortho_proj_sync) {
                     o->setBounds(-half_x, half_x, -half_y, half_y, ui_settings_.ortho_near, ui_settings_.ortho_far);
                     o->updateProjectionMatrix();
-                    ortho_proj_sync_vp_w_ = vp_w;
-                    ortho_proj_sync_vp_h_ = vp_h;
-                    ortho_proj_sync_half_ = ui_settings_.ortho_half;
-                    ortho_proj_sync_near_ = ui_settings_.ortho_near;
-                    ortho_proj_sync_far_ = ui_settings_.ortho_far;
+                    sync.vp_w = vp_w;
+                    sync.vp_h = vp_h;
+                    sync.half = ui_settings_.ortho_half;
+                    sync.near_plane = ui_settings_.ortho_near;
+                    sync.far_plane = ui_settings_.ortho_far;
+                    sync.show_grid = ui_settings_.show_grid;
+                    if (!keep_zoom) {
+                        sync.applied_half_y = half_y;
+                    }
+                    sync.seen_half_y = half_y;
                 }
             }
         }
@@ -224,6 +238,7 @@ void BaseSceneLayer::setUsePerspective(bool use_persp) {
                 c->updateMatrices();
             }
         }
+        invalidateOrthoProjectionSync();
     }
     scene_state_.setActiveCamera(ui_settings_.use_perspective
                                      ? std::static_pointer_cast<vne::scene::ICamera>(camera_persp_[0])
@@ -241,8 +256,7 @@ void BaseSceneLayer::syncCameraPositionTargetUp() {
 }
 
 void BaseSceneLayer::syncOrthoExtentsFromCamera() {
-    if (ui_settings_.show_grid) {
-        // Grid auto-fit inflates ortho bounds beyond ui_settings_.ortho_half; do not overwrite the slider.
+    if (ortho_proj_sync_.empty() || ortho_proj_sync_[0].vp_w < 0) {
         return;
     }
     auto* o = dynamic_cast<vne::scene::OrthographicCamera*>(getActiveCameraPtr(0));
@@ -250,15 +264,20 @@ void BaseSceneLayer::syncOrthoExtentsFromCamera() {
         return;
     }
     const float live_half = o->getHeight() * 0.5f;
-    if (live_half > 0.0f) {
-        ui_settings_.ortho_half = live_half;
-        // Align the dirty-guard cache so the next onRender doesn't immediately re-push the old value.
-        ortho_proj_sync_half_ = live_half;
+    // Only a change made on the camera is copied, so a slider edit is not overwritten before it is applied.
+    if (live_half <= 0.0f || std::fabs(live_half - ortho_proj_sync_[0].seen_half_y) <= kOrthoHalfTolerance) {
+        return;
+    }
+    ui_settings_.ortho_half = live_half;
+    ortho_proj_sync_[0].seen_half_y = live_half;
+    // The new slider value is not a settings change: no viewport should refit because of it.
+    for (auto& sync : ortho_proj_sync_) {
+        sync.half = live_half;
     }
 }
 
 void BaseSceneLayer::invalidateOrthoProjectionSync() {
-    ortho_proj_sync_vp_w_ = -1;
+    ortho_proj_sync_.assign(static_cast<size_t>(kMaxViewports), OrthoProjSync{});
 }
 
 void BaseSceneLayer::rebuildCameras(int w, int h) {
@@ -305,8 +324,8 @@ void BaseSceneLayer::buildCameras(int w, int h) {
         cameras_ortho_[static_cast<size_t>(i)] = std::move(ortho);
     }
 
-    // Next `onRender` must re-apply ortho bounds if UI sliders / viewport no longer match the camera.
-    ortho_proj_sync_vp_w_ = -1;
+    // The new cameras are fitted from the settings on their next render.
+    invalidateOrthoProjectionSync();
 }
 
 void BaseSceneLayer::drawGrid() const {

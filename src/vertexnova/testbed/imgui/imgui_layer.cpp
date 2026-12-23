@@ -348,16 +348,21 @@ void ImGuiLayer::onGuiRender(const RenderContext& ctx) {
 
         // Use stable ImGui ID for dock layout persistence (saved to imgui.ini)
         ImGuiID dockspace_id = ImGui::GetID("MainDockSpace");
+
+        // Apply a window resize before DockSpace() lays the nodes out, so it takes effect in this frame.
+        const ImVec2 current_size = ImGui::GetMainViewport()->WorkSize;
+        const bool first_layout = (last_dock_size_.x == 0.0f && last_dock_size_.y == 0.0f);
+        if (!first_layout && (current_size.x != last_dock_size_.x || current_size.y != last_dock_size_.y)) {
+            keepSettingsPanelWidth(dockspace_id, current_size.x);
+            last_dock_size_ = current_size;
+        }
         ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_None);
 
-        // Rebuild when: (1) no saved layout yet, (2) viewport count changed, (3) panel width changed,
-        // (4) window size changed — so Settings stays fixed and Viewport absorbs resize.
+        // Rebuild only when: (1) first frame or no layout yet, (2) viewport count changed, (3) panel width changed.
+        // Not on resize: rebuilt windows are hidden for a frame, which blanks the screen while the user drags.
         ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspace_id);
-        ImGuiViewport* vp = ImGui::GetMainViewport();
-        const ImVec2 current_size = vp->WorkSize;
-        bool has_saved_layout = (node && !node->IsEmpty());
-        bool size_changed = (current_size.x != last_dock_size_.x || current_size.y != last_dock_size_.y);
-        bool layout_changed = (last_dock_layout_ != viewport_layout_) || dock_layout_dirty_ || size_changed;
+        const bool has_saved_layout = (node && !node->IsEmpty());
+        const bool layout_changed = first_layout || (last_dock_layout_ != viewport_layout_) || dock_layout_dirty_;
 
         if (!has_saved_layout || layout_changed) {
             setupDockLayout(dockspace_id, current_size);
@@ -404,6 +409,19 @@ int ImGuiLayer::getViewportCount() const {
     }
     return 1;
 }
+
+namespace {
+
+void clearCentralNode(ImGuiDockNode* node) {
+    if (!node) {
+        return;
+    }
+    node->SetLocalFlags(node->LocalFlags & ~ImGuiDockNodeFlags_CentralNode);
+    clearCentralNode(node->ChildNodes[0]);
+    clearCentralNode(node->ChildNodes[1]);
+}
+
+}  // namespace
 
 void ImGuiLayer::setupDockLayout(ImGuiID dockspace_id, const ImVec2& size) {
     // Ensure the dock builder node exists before manipulating it.
@@ -480,7 +498,25 @@ void ImGuiLayer::setupDockLayout(ImGuiID dockspace_id, const ImVec2& size) {
         }
     }
 
+    // With a central node, a resize goes to that one node only. Without one, every split keeps its proportions.
+    clearCentralNode(ImGui::DockBuilderGetNode(dockspace_id));
+
     ImGui::DockBuilderFinish(dockspace_id);
+}
+
+void ImGuiLayer::keepSettingsPanelWidth(ImGuiID dockspace_id, float total_width) const {
+    ImGuiDockNode* root = ImGui::DockBuilderGetNode(dockspace_id);
+    const ImGuiWindow* settings = ImGui::FindWindowByName("Settings");
+    ImGuiDockNode* panel = settings ? settings->DockNode : nullptr;
+    // Only the default arrangement is handled: Settings beside the viewport area, directly under the root.
+    if (!root || !panel || panel->ParentNode != root || root->SplitAxis != ImGuiAxis_X) {
+        return;
+    }
+    ImGuiDockNode* other = root->ChildNodes[0] == panel ? root->ChildNodes[1] : root->ChildNodes[0];
+    if (other && total_width > settings_panel_width_) {
+        panel->SizeRef.x = settings_panel_width_;
+        other->SizeRef.x = total_width - settings_panel_width_;
+    }
 }
 
 void ImGuiLayer::renderSettingsPanel(const RenderContext& ctx) {

@@ -108,13 +108,19 @@ class BaseSceneLayer : public vne::testbed::ILayer {
     vne::scene::SceneState scene_state_;
     vne::testbed::IDebugDraw* debug_draw_{nullptr};
 
-    /// Last orthographic projection pushed from `ui_settings_` in `onRender`. When unchanged, we skip
-    /// `setBounds` so interaction-driven frustum changes (ortho zoom) are not reset every frame.
-    int ortho_proj_sync_vp_w_{-1};
-    int ortho_proj_sync_vp_h_{-1};
-    float ortho_proj_sync_half_{0.0f};
-    float ortho_proj_sync_near_{0.0f};
-    float ortho_proj_sync_far_{0.0f};
+    /// What `onRender` last pushed to one viewport's orthographic camera. Bounds are pushed again only when the
+    /// settings or the viewport size change, so zoom done by the interaction layer is kept between frames.
+    struct OrthoProjSync {
+        int vp_w{-1};  ///< -1: nothing pushed yet, fit from the settings on the next render.
+        int vp_h{-1};
+        float half{0.0f};  ///< ui_settings_.ortho_half
+        float near_plane{0.0f};
+        float far_plane{0.0f};
+        bool show_grid{false};
+        float applied_half_y{0.0f};  ///< Half height of the pushed bounds; differs from the camera's after a zoom.
+        float seen_half_y{0.0f};     ///< Camera half height last copied to the "Half extent" slider.
+    };
+    std::vector<OrthoProjSync> ortho_proj_sync_;
 };
 
 // ---------------------------------------------------------------------------

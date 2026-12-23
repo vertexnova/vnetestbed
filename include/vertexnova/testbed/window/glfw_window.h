@@ -24,6 +24,7 @@
 #endif
 
 #include "vertexnova/testbed/window.h"
+#include "vertexnova/testbed/window/double_click_detector.h"
 #include "vertexnova/testbed/window/glfw_window_descriptor.h"
 
 #define GLFW_INCLUDE_NONE
@@ -137,6 +138,7 @@ class GlfwWindow : public IWindow {
     float dpi_scale_{1.0f};
     // Per-window key repeat counter; avoids sharing state across multiple windows.
     uint32_t key_repeat_count_{0};
+    DoubleClickDetector double_click_;
 };
 
 }  // namespace window

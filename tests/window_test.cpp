@@ -36,6 +36,7 @@
 
 #include "vertexnova/testbed/app_context.h"
 #include "vertexnova/testbed/window.h"
+#include "vertexnova/testbed/window/double_click_detector.h"
 #include "vertexnova/testbed/window/glfw_key_mapping.h"
 #include "vertexnova/testbed/window/glfw_window.h"
 #include "vertexnova/testbed/window/glfw_window_descriptor.h"
@@ -47,6 +48,37 @@ using namespace vne::events;
 // ============================================================================
 // Tier 1 — Display-free
 // ============================================================================
+
+// ----------------------------------------------------------------------------
+// DoubleClickDetector
+// ----------------------------------------------------------------------------
+
+TEST(DoubleClickDetector, TwoQuickPressesInPlace) {
+    DoubleClickDetector d;
+    EXPECT_FALSE(d.press(0, 100.0, 100.0, 1.0));
+    EXPECT_TRUE(d.press(0, 102.0, 99.0, 1.2));
+}
+
+TEST(DoubleClickDetector, SlowSecondPressIsNotOne) {
+    DoubleClickDetector d;
+    EXPECT_FALSE(d.press(0, 100.0, 100.0, 1.0));
+    EXPECT_FALSE(d.press(0, 100.0, 100.0, 1.0 + DoubleClickDetector::kMaxIntervalSeconds + 0.1));
+}
+
+TEST(DoubleClickDetector, MovedCursorOrOtherButtonIsNotOne) {
+    DoubleClickDetector d;
+    EXPECT_FALSE(d.press(0, 100.0, 100.0, 1.0));
+    EXPECT_FALSE(d.press(0, 120.0, 100.0, 1.1));
+    EXPECT_FALSE(d.press(1, 120.0, 100.0, 1.2));
+}
+
+TEST(DoubleClickDetector, ThirdPressStartsAgain) {
+    DoubleClickDetector d;
+    EXPECT_FALSE(d.press(0, 100.0, 100.0, 1.0));
+    EXPECT_TRUE(d.press(0, 100.0, 100.0, 1.1));
+    EXPECT_FALSE(d.press(0, 100.0, 100.0, 1.2));
+    EXPECT_TRUE(d.press(0, 100.0, 100.0, 1.3));
+}
 
 // ----------------------------------------------------------------------------
 // GlfwWindowDescriptor — default values
