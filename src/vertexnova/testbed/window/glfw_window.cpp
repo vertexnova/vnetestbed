@@ -19,11 +19,14 @@
 #include <climits>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <utility>
 
 #if defined(VNE_TESTBED_OPENGL) || defined(VNE_TESTBED_OPENGLES)
 #include "vertexnova/events/event_manager.h"
 #include "vertexnova/events/key_event.h"
 #include "vertexnova/events/mouse_event.h"
+#include "vertexnova/events/text_input_event.h"
 #include "vertexnova/events/touch_event.h"
 #include "vertexnova/events/window_event.h"
 #include "vertexnova/events/input/input.h"
@@ -160,8 +163,11 @@ void GlfwWindow::cbChar(GLFWwindow* w, unsigned int codepoint) {
     if (!self || !self->isEventForwarding()) {
         return;
     }
-    vne::events::EventManager::instance().pushEvent(
-        std::make_unique<vne::events::KeyTypedEvent>(static_cast<vne::events::KeyCode>(codepoint)));
+    // Empty for values that are not a code point; TextInputEvent rejects empty text.
+    std::string text = vne::events::utf8FromCodePoint(static_cast<char32_t>(codepoint));
+    if (!text.empty()) {
+        vne::events::EventManager::instance().pushEvent(std::make_unique<vne::events::TextInputEvent>(std::move(text)));
+    }
 }
 
 void GlfwWindow::cbMouseButton(GLFWwindow* w, int button, int action, int mods) {

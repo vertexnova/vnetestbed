@@ -158,8 +158,7 @@ void SceneTestLayer::onUpdate(float dt) {
     for (auto& entry : ui_.point_lights) {
         entry.orbit_angle += entry.orbit_speed * dt;
         const float r = entry.orbit_radius;
-        entry.light->setPosition(
-            {r * vne::math::cos(entry.orbit_angle), kPointLightHeight, r * vne::math::sin(entry.orbit_angle)});
+        entry.light->setPosition({r * std::cos(entry.orbit_angle), kPointLightHeight, r * std::sin(entry.orbit_angle)});
     }
 
     // Only the active projection family is sampled in onRender; the other set is

@@ -119,16 +119,16 @@ void MeshLayer::loadMeshFromPath() {
     if (mesh_path_.empty() || !device_) {
         return;
     }
-    vne::mesh::AssimpLoader loader;
-    vne::mesh::AssimpLoaderOptions opts;
+    vne::io::mesh::MeshLoadOptions opts;
     opts.calc_normals_if_missing = true;
-    vne::mesh::Mesh mesh;
-    if (!loader.loadFile(mesh_path_, mesh, opts)) {
+    const vne::io::Result<vne::io::mesh::Mesh> loaded = vne::io::mesh::loadMesh(mesh_path_, opts);
+    if (!loaded.ok()) {
 #ifdef VNE_TESTBED_LOGGING
-        VNE_LOG_ERROR << "MeshLayer: failed to load " << mesh_path_ << ": " << loader.getLastError();
+        VNE_LOG_ERROR << "MeshLayer: failed to load " << mesh_path_ << ": " << loaded.status.toString();
 #endif
         return;
     }
+    const vne::io::mesh::Mesh& mesh = loaded.value;
     if (mesh.isEmpty()) {
 #ifdef VNE_TESTBED_LOGGING
         VNE_LOG_ERROR << "MeshLayer: mesh is empty: " << mesh_path_;
