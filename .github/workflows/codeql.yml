@@ -51,7 +51,9 @@ jobs:
           -DVNE_WITH_VNEINTRACTION=ON \
           -DGLFW_BUILD_WAYLAND=OFF \
           -DWARNINGS_AS_ERRORS=OFF
-        cmake --build build --config Release --parallel
+        # A bare --parallel starts every compile job at once with Makefiles, which exhausts the runner
+        # under CodeQL tracing.
+        cmake --build build --config Release --parallel "$(nproc)"
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v3

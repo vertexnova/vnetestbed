@@ -129,13 +129,18 @@ jobs:
         run: ctest --output-on-failure
 
       - name: Generate Coverage Report
+        # GCC 14+/gcov 15 report function end lines that lcov 2.x flags as "inconsistent" (seen on
+        # GoogleTest TEST bodies, which are removed below anyway), and unexecuted blocks on lines with
+        # hits inside libstdc++ headers. Neither affects the testbed's own coverage numbers.
         run: |
-          lcov --capture --directory build --output-file coverage.info --ignore-errors mismatch,unused
+          LCOV_IGNORE="mismatch,unused,empty,inconsistent"
+          lcov --capture --directory build --output-file coverage.info \
+            --rc geninfo_unexecuted_blocks=1 --ignore-errors "$LCOV_IGNORE"
           lcov --remove coverage.info \
             '/usr/*' '*/tests/*' '*/deps/external/*' '*/deps/internal/*' \
             '*/_deps/*' '*/googletest/*' '*/googlemock/*' \
-            --output-file coverage.info --ignore-errors mismatch,unused
-          lcov --list coverage.info --ignore-errors mismatch,unused
+            --output-file coverage.info --ignore-errors "$LCOV_IGNORE"
+          lcov --list coverage.info --ignore-errors "$LCOV_IGNORE"
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v5
