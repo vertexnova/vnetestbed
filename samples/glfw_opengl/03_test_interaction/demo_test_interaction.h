@@ -22,12 +22,14 @@
 
 #include "vertexnova/scene/camera/camera.h"
 
+#include <vertexnova/events/types.h>
 #include <vertexnova/math/core/core.h>
 
 #include <array>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -129,7 +131,14 @@ class InteractionTestLayer : public vne::testbed::ILayer {
 
    private:
     void dispatchViewportSize(float w, float h);
-    void dispatchEvent(const vne::events::Event& event, int viewport_index);
+    /** @brief Send a mouse event to the viewport that owns it, with positions relative to that viewport. */
+    void routeMouseEvent(const vne::events::Event& event);
+    /** @brief Send an event unchanged to the controller of one viewport (the first one if the index is invalid). */
+    void dispatchEvent(const vne::events::Event& event, int viewport_index, double event_dt);
+    /** @brief Viewport under the cursor, or -1 when the cursor is over none (always 0 without ImGui). */
+    [[nodiscard]] int hoveredViewport() const;
+    /** @brief Forget the current drag; a later button release is then ignored. */
+    void endDrag() noexcept;
     void dispatchUpdate(double dt);
     void dispatchSetCamera(std::shared_ptr<vne::scene::ICamera> camera);
     void dispatchReset();
@@ -143,8 +152,11 @@ class InteractionTestLayer : public vne::testbed::ILayer {
     vne::testbed::MeshLayer* mesh_layer_{nullptr};
 #endif
     vne::interaction::FreeLookMode navigation_mode_{vne::interaction::FreeLookMode::eFps};
-    double last_x_{0.0};
+    vne::interaction::ZoomMethod zoom_method_{vne::interaction::ZoomMethod::eSceneScale};  //!< Kept across switches.
+    double last_x_{0.0};  //!< Last cursor position in window coordinates.
     double last_y_{0.0};
+    std::set<vne::events::MouseButton> drag_buttons_;  //!< Held buttons whose press went to a viewport.
+    int drag_viewport_{-1};             //!< Viewport that owns the mouse until drag_buttons_ is empty; -1 = none.
     double last_frame_dt_{1.0 / 60.0};  //!< Real frame delta-time updated each onUpdate; used for inertia sampling.
 #ifdef VNE_TESTBED_IMGUI
     vne::testbed::ImGuiLayer* imgui_layer_{nullptr};

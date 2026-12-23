@@ -22,7 +22,6 @@
 #include "vertexnova/testbed/app/demo_factory.h"
 
 #include "vertexnova/events/event.h"
-#include "vertexnova/events/input/input.h"
 #include "vertexnova/events/mouse_event.h"
 #include "vertexnova/events/types.h"
 #include "vertexnova/events/window_event.h"
@@ -77,6 +76,47 @@ ControllerVariant makeController(ControllerKind kind, vne::interaction::FreeLook
             return vne::interaction::Ortho2DController{};
     }
     return vne::interaction::Inspect3DController{};
+}
+
+[[nodiscard]] bool isMouseEvent(vne::events::EventType type) noexcept {
+    using ET = vne::events::EventType;
+    return type == ET::eMouseMoved || type == ET::eMouseScrolled || type == ET::eMouseButtonPressed
+           || type == ET::eMouseButtonReleased || type == ET::eMouseButtonDoubleClicked;
+}
+
+/** Passes a copy of the mouse event, placed at (x, y), to @p send. */
+template<typename Send>
+void sendAt(const vne::events::Event& event, double x, double y, Send&& send) {
+    using ET = vne::events::EventType;
+    switch (event.type()) {
+        case ET::eMouseMoved: {
+            const auto& e = static_cast<const vne::events::MouseMovedEvent&>(event);
+            send(vne::events::MouseMovedEvent(x, y, e.modifiers(), e.windowId()));
+            break;
+        }
+        case ET::eMouseScrolled: {
+            const auto& e = static_cast<const vne::events::MouseScrolledEvent&>(event);
+            send(vne::events::MouseScrolledEvent(e.xOffset(), e.yOffset(), x, y, e.modifiers(), e.windowId()));
+            break;
+        }
+        case ET::eMouseButtonPressed: {
+            const auto& e = static_cast<const vne::events::MouseButtonPressedEvent&>(event);
+            send(vne::events::MouseButtonPressedEvent(e.button(), e.modifiers(), x, y, e.windowId()));
+            break;
+        }
+        case ET::eMouseButtonReleased: {
+            const auto& e = static_cast<const vne::events::MouseButtonReleasedEvent&>(event);
+            send(vne::events::MouseButtonReleasedEvent(e.button(), e.modifiers(), x, y, e.windowId()));
+            break;
+        }
+        case ET::eMouseButtonDoubleClicked: {
+            const auto& e = static_cast<const vne::events::MouseButtonDoubleClickedEvent&>(event);
+            send(vne::events::MouseButtonDoubleClickedEvent(e.button(), e.modifiers(), x, y, e.windowId()));
+            break;
+        }
+        default:
+            break;
+    }
 }
 
 }  // namespace
@@ -143,46 +183,76 @@ void InteractionTestLayer::dispatchViewportSize(float w, float h) {
     }
 }
 
-void InteractionTestLayer::dispatchEvent(const vne::events::Event& event, int viewport_index) {
+void InteractionTestLayer::dispatchEvent(const vne::events::Event& event, int viewport_index, double event_dt) {
     if (viewport_index < 0 || viewport_index >= kMaxViewports) {
         viewport_index = 0;
     }
-    auto& v = controllers_[static_cast<size_t>(viewport_index)];
+    std::visit([&event, event_dt](auto& c) { c.onEvent(event, event_dt); },
+               controllers_[static_cast<size_t>(viewport_index)]);
+}
 
-    // Use the real frame dt for mouse-move/drag events so pan inertia velocity is sampled correctly.
-    // Key-repeat events still use kFixedDt (key hold timing is frame-rate independent).
-    const bool is_mouse_event =
-        (event.type() == vne::events::EventType::eMouseMoved || event.type() == vne::events::EventType::eMouseScrolled
-         || event.type() == vne::events::EventType::eMouseButtonPressed
-         || event.type() == vne::events::EventType::eMouseButtonReleased
-         || event.type() == vne::events::EventType::eMouseButtonDoubleClicked);
-    const double event_dt = is_mouse_event ? last_frame_dt_ : kFixedDt;
+int InteractionTestLayer::hoveredViewport() const {
+#ifdef VNE_TESTBED_IMGUI
+    if (imgui_layer_) {
+        return imgui_layer_->getHoveredViewportIndex(static_cast<float>(last_x_), static_cast<float>(last_y_));
+    }
+#endif
+    return 0;
+}
 
-    std::visit(
-        [&event, event_dt](auto& c) {
-            const bool needs_cursor_position = (event.type() == vne::events::EventType::eMouseScrolled
-                                                || event.type() == vne::events::EventType::eMouseButtonPressed
-                                                || event.type() == vne::events::EventType::eMouseButtonReleased
-                                                || event.type() == vne::events::EventType::eMouseButtonDoubleClicked);
+void InteractionTestLayer::endDrag() noexcept {
+    drag_buttons_.clear();
+    drag_viewport_ = -1;
+}
 
-            // Scroll events don't carry cursor position; some mouse button events may also omit it.
-            // Controllers depend on their last seen mouse position to compute zoom-to-cursor.
-            if (needs_cursor_position) {
-                const auto [mx, my] = vne::events::Input::mousePosition();
-                const vne::events::MouseMovedEvent mm(mx, my);
-                if constexpr (std::is_same_v<std::decay_t<decltype(c)>, vne::interaction::Ortho2DController>) {
-                    c.onEvent(mm);
-                } else {
-                    c.onEvent(mm, 0.0);
-                }
-            }
-            if constexpr (std::is_same_v<std::decay_t<decltype(c)>, vne::interaction::Ortho2DController>) {
-                c.onEvent(event);
-            } else {
-                c.onEvent(event, event_dt);
-            }
-        },
-        v);
+void InteractionTestLayer::routeMouseEvent(const vne::events::Event& event) {
+    using ET = vne::events::EventType;
+    // The GLFW window reports positions only with move events; other events happen at the last known position.
+    if (event.type() == ET::eMouseMoved) {
+        const auto& e = static_cast<const vne::events::MouseMovedEvent&>(event);
+        last_x_ = e.x();
+        last_y_ = e.y();
+    }
+
+    // A drag belongs to the viewport where it started, wherever the cursor goes.
+    const int viewport_index = (drag_viewport_ >= 0) ? drag_viewport_ : hoveredViewport();
+    if (event.type() == ET::eMouseButtonReleased) {
+        const auto& e = static_cast<const vne::events::MouseButtonReleasedEvent&>(event);
+        if (drag_buttons_.erase(e.button()) == 0) {
+            return;  // The press did not go to a viewport.
+        }
+        if (drag_buttons_.empty()) {
+            drag_viewport_ = -1;
+        }
+    }
+    if (viewport_index < 0) {
+        return;
+    }
+    if (event.type() == ET::eMouseButtonPressed) {
+        drag_buttons_.insert(static_cast<const vne::events::MouseButtonPressedEvent&>(event).button());
+        drag_viewport_ = viewport_index;
+    }
+
+    double local_x = last_x_;
+    double local_y = last_y_;
+#ifdef VNE_TESTBED_IMGUI
+    if (imgui_layer_) {
+        float min_x = 0.0f, min_y = 0.0f, max_x = 0.0f, max_y = 0.0f;
+        if (imgui_layer_->getViewportRect(viewport_index, min_x, min_y, max_x, max_y)) {
+            auto x = static_cast<float>(last_x_);
+            auto y = static_cast<float>(last_y_);
+            imgui_layer_->clientMouseToImGuiScreen(x, y);
+            local_x = static_cast<double>(x - min_x);
+            local_y = static_cast<double>(y - min_y);
+            std::visit([w = max_x - min_x, h = max_y - min_y](auto& c) { c.onResize(w, h); },
+                       controllers_[static_cast<size_t>(viewport_index)]);
+        }
+    }
+#endif
+    // Drag inertia is sampled from the real frame time.
+    sendAt(event, local_x, local_y, [this, viewport_index](const vne::events::Event& local_event) {
+        dispatchEvent(local_event, viewport_index, last_frame_dt_);
+    });
 }
 
 void InteractionTestLayer::dispatchUpdate(double dt) {
@@ -239,53 +309,23 @@ void InteractionTestLayer::onEvent(const vne::events::Event& event) {
         dispatchViewportSize(static_cast<float>(e.width()), static_cast<float>(e.height()));
         return;
     }
-    auto check_x = static_cast<float>(last_x_);
-    auto check_y = static_cast<float>(last_y_);
-    if (event.type() == ET::eMouseMoved) {
-        const auto& e = static_cast<const vne::events::MouseMovedEvent&>(event);
-        check_x = static_cast<float>(e.x());
-        check_y = static_cast<float>(e.y());
+    if (isMouseEvent(event.type())) {
+        routeMouseEvent(event);
+        return;
     }
-    int viewport_index = 0;
-#ifdef VNE_TESTBED_IMGUI
-    if (imgui_layer_) {
-        const int idx = imgui_layer_->getHoveredViewportIndex(check_x, check_y);
-        viewport_index = (idx >= 0) ? idx : 0;
-        if (idx < 0) {
-            const auto t = event.type();
-            if (t == ET::eMouseScrolled || t == ET::eMouseMoved || t == ET::eMouseButtonPressed
-                || t == ET::eMouseButtonReleased) {
-                if (t == ET::eMouseMoved) {
-                    const auto& e = static_cast<const vne::events::MouseMovedEvent&>(event);
-                    last_x_ = e.x();
-                    last_y_ = e.y();
-                }
-                return;
-            }
+    if (event.type() == ET::eKeyReleased) {
+        // The cursor may have moved to another viewport since the press, so every controller gets the release.
+        for (int i = 0; i < kMaxViewports; ++i) {
+            dispatchEvent(event, i, kFixedDt);
         }
+        return;
     }
-#endif
-#ifdef VNE_TESTBED_IMGUI
-    if (imgui_layer_) {
-        float vp_min_x = 0.0f, vp_min_y = 0.0f, vp_max_x = 0.0f, vp_max_y = 0.0f;
-        if (imgui_layer_->getViewportRect(viewport_index, vp_min_x, vp_min_y, vp_max_x, vp_max_y)) {
-            const float vp_w = vp_max_x - vp_min_x;
-            const float vp_h = vp_max_y - vp_min_y;
-            auto& v = controllers_[static_cast<size_t>(viewport_index)];
-            std::visit([vp_w, vp_h](auto& c) { c.onResize(vp_w, vp_h); }, v);
-        }
-    }
-#endif
-    dispatchEvent(event, viewport_index);
-    if (event.type() == ET::eMouseMoved) {
-        const auto& e = static_cast<const vne::events::MouseMovedEvent&>(event);
-        last_x_ = e.x();
-        last_y_ = e.y();
-    }
+    dispatchEvent(event, (drag_viewport_ >= 0) ? drag_viewport_ : hoveredViewport(), kFixedDt);
 }
 
 void InteractionTestLayer::setControllerKind(ControllerKind kind) {
     current_kind_ = kind;
+    endDrag();
 
     // Apply pose-reset before tearing down old controllers so resetCamera still has a camera to reset.
     if (switch_policy_.reset_pose_to_default) {
@@ -312,9 +352,13 @@ void InteractionTestLayer::setControllerKind(ControllerKind kind) {
 
     // Step 3: attach camera — triggers syncFromCamera() in each manipulator from a clean scale baseline.
     dispatchSetCamera(camera_);
+
+    // New controllers start with the library default; keep what the user picked in the panel.
+    setZoomMethod(zoom_method_);
 }
 
 void InteractionTestLayer::setZoomMethod(vne::interaction::ZoomMethod method) {
+    zoom_method_ = method;
     for (auto& v : controllers_) {
         std::visit(
             [method](auto& c) {
