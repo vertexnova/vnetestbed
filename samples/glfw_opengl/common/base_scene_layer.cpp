@@ -113,15 +113,22 @@ void BaseSceneLayer::onRender(const vne::testbed::RenderContext& render_context)
                 const bool first = sync.vp_w < 0;
                 const float live_half_y = o->getHeight() * 0.5f;
                 const bool zoomed = !first && std::fabs(live_half_y - sync.applied_half_y) > kOrthoHalfTolerance;
-                const bool settings_changed =
-                    first || ui_settings_.ortho_half != sync.half || ui_settings_.show_grid != sync.show_grid;
+                const bool slider_moved = !first && ui_settings_.ortho_half != sync.half;
+                const bool settings_changed = first || slider_moved || ui_settings_.show_grid != sync.show_grid;
                 const bool reshaped = vp_w != sync.vp_w || vp_h != sync.vp_h
                                       || ui_settings_.ortho_near != sync.near_plane
                                       || ui_settings_.ortho_far != sync.far_plane;
                 if (settings_changed || reshaped) {
                     // A resize or near/far change keeps the user's zoom; anything else fits from the settings.
                     const bool keep_zoom = !settings_changed && zoomed;
-                    float half_y = keep_zoom ? live_half_y : ui_settings_.ortho_half;
+                    // The slider applies to every viewport. Otherwise each one keeps its own extent: the slider
+                    // also follows viewport 0's zoom, which must not reach the other viewports.
+                    if (first || slider_moved) {
+                        sync.fit_half = ui_settings_.ortho_half;
+                    } else if (settings_changed && zoomed) {
+                        sync.fit_half = live_half_y;
+                    }
+                    float half_y = keep_zoom ? live_half_y : sync.fit_half;
                     float half_x = half_y * aspect;
                     if (!keep_zoom && ui_settings_.show_grid) {
                         // Expand the extents so the full ground grid (XZ at y=0) stays inside the frustum for the

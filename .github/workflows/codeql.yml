@@ -29,6 +29,7 @@ jobs:
       with:
         submodules: recursive
         token: ${{ secrets.REPO_ACCESS_TOKEN || github.token }}
+        persist-credentials: false
 
     - name: Install dependencies
       run: |

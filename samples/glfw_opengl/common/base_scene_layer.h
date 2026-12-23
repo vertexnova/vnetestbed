@@ -113,7 +113,8 @@ class BaseSceneLayer : public vne::testbed::ILayer {
     struct OrthoProjSync {
         int vp_w{-1};  ///< -1: nothing pushed yet, fit from the settings on the next render.
         int vp_h{-1};
-        float half{0.0f};  ///< ui_settings_.ortho_half
+        float half{0.0f};      ///< ui_settings_.ortho_half, to notice a slider edit.
+        float fit_half{0.0f};  ///< This viewport's own half extent, used to fit it again (e.g. after a resize).
         float near_plane{0.0f};
         float far_plane{0.0f};
         bool show_grid{false};
