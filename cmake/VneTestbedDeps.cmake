@@ -87,6 +87,13 @@ function(_vnetestbed_add_internal_deps)
             if(TARGET vne::io)
                 set(VNE_TESTBED_HAVE_VNEIO ON)
                 message(STATUS "VneTestbed: vneio linked, logo in ImGui + GLFW window icon")
+                # Static vneio includes the shared vnelogging headers. vneio disables MSVC C4251 only when
+                # its own libraries are shared, so WARNINGS_AS_ERRORS turns those DLL-interface warnings into
+                # errors (C2220) while compiling vneio_image and vneio_mesh. The flag is copied from
+                # VneIoWarnings onto each component.
+                if(MSVC AND TARGET VneIoWarnings)
+                    target_compile_options(VneIoWarnings INTERFACE /wd4251 /wd4275)
+                endif()
             endif()
         else()
             message(STATUS "VneTestbed: vneio skipped (nrrdio required: add deps/external/nrrdio under vneio)")
