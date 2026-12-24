@@ -13,7 +13,7 @@ project(vnetestbed), paths, ProjectSetup
   -> VneTestbedDeps              VertexNova libraries, glfw, glad, ImGui
        -> VneTestbedImgui        builds the imgui target from deps/external/imgui
   -> VneTestbedBackend           VNE_TESTBED_OPENGL / VNE_TESTBED_OPENGLES
-  -> VneTestbedInstrumentation   coverage and sanitizers
+  -> VneTestbedInstrumentation   coverage, sanitizers, TestbedSanitizers
   -> VneTestbedTargetHelpers     TestbedWarnings, TestbedBuildSettings
   -> VneTestbedLogo              logo PNG and macOS .icns
   -> config.h, src/, tests/, samples/
@@ -28,6 +28,7 @@ project(vnetestbed), paths, ProjectSetup
 | `vnetestbed` | `vne::testbed` |
 | `TestbedWarnings` | `vne::testbed::Warnings` |
 | `TestbedBuildSettings` | `vne::testbed::BuildSettings` |
+| `TestbedSanitizers` | `vne::testbed::Sanitizers` |
 | `imgui` | |
 
 [src/CMakeLists.txt](../src/CMakeLists.txt) lists each header next to its source. To add a file, add it to the list it belongs to.

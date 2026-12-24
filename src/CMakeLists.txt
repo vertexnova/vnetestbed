@@ -116,6 +116,8 @@ target_link_libraries(vnetestbed
     PUBLIC
         vne::testbed::Warnings
         vne::testbed::BuildSettings
+        # Build-tree only: installed consumers should not inherit ENABLE_ASAN.
+        $<BUILD_INTERFACE:vne::testbed::Sanitizers>
 )
 
 if(TARGET vne::common)

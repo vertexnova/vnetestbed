@@ -17,7 +17,7 @@
 #    3. cmake/VneTestbedPlatform.cmake         VNE_TARGET_PLATFORM and VNE_PLATFORM_* definitions
 #    4. cmake/VneTestbedDeps.cmake             VertexNova libraries, glfw, glad, ImGui
 #    5. cmake/VneTestbedBackend.cmake          OpenGL / OpenGL ES options
-#    6. cmake/VneTestbedInstrumentation.cmake  coverage and sanitizers
+#    6. cmake/VneTestbedInstrumentation.cmake  coverage, sanitizers, TestbedSanitizers
 #    7. cmake/VneTestbedTargetHelpers.cmake    warnings and build settings interfaces
 #    8. cmake/VneTestbedLogo.cmake             logo PNG and macOS icon
 #    9. src/, tests/, samples/
