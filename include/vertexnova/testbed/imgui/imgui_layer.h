@@ -218,6 +218,8 @@ class ImGuiLayer : public ILayer {
     void ensureSceneFbo(int width, int height);
     void ensureViewportFbos(int count, int width, int height);
     void setupDockLayout(ImGuiID dockspace_id, const ImVec2& size);
+    /** Keeps the Settings panel at its pixel width after a window resize; the viewports take the rest. */
+    void keepSettingsPanelWidth(ImGuiID dockspace_id, float total_width) const;
 
     void renderSettingsPanel(const RenderContext& ctx);
     void renderViewportWindows(const RenderContext& ctx);

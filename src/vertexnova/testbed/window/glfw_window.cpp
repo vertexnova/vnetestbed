@@ -19,11 +19,14 @@
 #include <climits>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <utility>
 
 #if defined(VNE_TESTBED_OPENGL) || defined(VNE_TESTBED_OPENGLES)
 #include "vertexnova/events/event_manager.h"
 #include "vertexnova/events/key_event.h"
 #include "vertexnova/events/mouse_event.h"
+#include "vertexnova/events/text_input_event.h"
 #include "vertexnova/events/touch_event.h"
 #include "vertexnova/events/window_event.h"
 #include "vertexnova/events/input/input.h"
@@ -160,8 +163,11 @@ void GlfwWindow::cbChar(GLFWwindow* w, unsigned int codepoint) {
     if (!self || !self->isEventForwarding()) {
         return;
     }
-    vne::events::EventManager::instance().pushEvent(
-        std::make_unique<vne::events::KeyTypedEvent>(static_cast<vne::events::KeyCode>(codepoint)));
+    // Empty for values that are not a code point; TextInputEvent rejects empty text.
+    std::string text = vne::events::utf8FromCodePoint(static_cast<char32_t>(codepoint));
+    if (!text.empty()) {
+        vne::events::EventManager::instance().pushEvent(std::make_unique<vne::events::TextInputEvent>(std::move(text)));
+    }
 }
 
 void GlfwWindow::cbMouseButton(GLFWwindow* w, int button, int action, int mods) {
@@ -171,21 +177,24 @@ void GlfwWindow::cbMouseButton(GLFWwindow* w, int button, int action, int mods) 
     }
     const vne::events::MouseButton b = mapGlfwToMouseButton(button);
     const uint8_t modifiers = mapGlfwToModifiers(mods);
+    double x = 0.0;
+    double y = 0.0;
+    glfwGetCursorPos(w, &x, &y);
     auto& mgr = vne::events::EventManager::instance();
     if (action == GLFW_PRESS) {
-        mgr.pushEvent(std::make_unique<vne::events::MouseButtonPressedEvent>(b, modifiers));
+        mgr.pushEvent(std::make_unique<vne::events::MouseButtonPressedEvent>(b, modifiers, x, y));
         vne::events::Input::updateMouseButtonState(static_cast<int>(b), true);
         if (self->touch_emulation_enabled_ && button == GLFW_MOUSE_BUTTON_LEFT) {
-            double x = 0, y = 0;
-            glfwGetCursorPos(w, &x, &y);
             mgr.pushEvent(std::make_unique<vne::events::TouchPressEvent>(0, x, y));
         }
+        // Sent after the press, as windowing systems with native double clicks do.
+        if (self->double_click_.press(button, x, y, glfwGetTime())) {
+            mgr.pushEvent(std::make_unique<vne::events::MouseButtonDoubleClickedEvent>(b, modifiers, x, y));
+        }
     } else {
-        mgr.pushEvent(std::make_unique<vne::events::MouseButtonReleasedEvent>(b, modifiers));
+        mgr.pushEvent(std::make_unique<vne::events::MouseButtonReleasedEvent>(b, modifiers, x, y));
         vne::events::Input::updateMouseButtonState(static_cast<int>(b), false);
         if (self->touch_emulation_enabled_ && button == GLFW_MOUSE_BUTTON_LEFT) {
-            double x = 0, y = 0;
-            glfwGetCursorPos(w, &x, &y);
             mgr.pushEvent(std::make_unique<vne::events::TouchReleaseEvent>(0, x, y));
         }
     }
@@ -232,7 +241,11 @@ void GlfwWindow::cbScroll(GLFWwindow* w, double xoff, double yoff) {
     if (!self || !self->isEventForwarding()) {
         return;
     }
-    vne::events::EventManager::instance().pushEvent(std::make_unique<vne::events::MouseScrolledEvent>(xoff, yoff));
+    double x = 0.0;
+    double y = 0.0;
+    glfwGetCursorPos(w, &x, &y);
+    vne::events::EventManager::instance().pushEvent(
+        std::make_unique<vne::events::MouseScrolledEvent>(xoff, yoff, x, y, queryGlfwModifiers(w)));
     vne::events::Input::updateMouseScroll(static_cast<float>(xoff), static_cast<float>(yoff));
 }
 
